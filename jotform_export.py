@@ -21,10 +21,17 @@ def _require_env(name):
 
 API_KEY               = _require_env("JOTFORM_API_KEY")
 FORM_ID               = _require_env("JOTFORM_FORM_ID")
-FILTER_VALUE          = _require_env("JOTFORM_FILTER_VALUE")
 SPREADSHEET_ID        = _require_env("GOOGLE_SPREADSHEET_ID")
 SHEET_NAME            = _require_env("GOOGLE_SHEET_NAME")
 SERVICE_ACCOUNT_FILE  = os.environ.get("GOOGLE_SERVICE_ACCOUNT_FILE", "service_account.json")
+
+# Pipe-separated list of departments, e.g.
+# "PW School Central Management|TGS Operations|TGS Marketing"
+FILTER_VALUES = [
+    v.strip()
+    for v in _require_env("JOTFORM_FILTER_VALUE").split("|")
+    if v.strip()
+]
 
 SCOPES               = ["https://www.googleapis.com/auth/spreadsheets"]
 FILTER_QUESTION_ID   = int(os.environ.get("JOTFORM_FILTER_QUESTION_ID", "17"))
@@ -222,16 +229,17 @@ def fetch_submissions():
         JotForm cannot filter answer fields that contain JSON arrays/objects
         (dropdowns, checkboxes, etc.) server-side — it silently ignores those
         filters. So text matching is done in Python on the date-filtered subset.
+        A submission is kept if its answer contains ANY of FILTER_VALUES.
 
     Speed: pages are fetched MAX_PARALLEL at a time over a pooled HTTP session,
     at JotForm's max page size, instead of one-by-one sequential requests.
     Result ordering doesn't matter since write_to_sheets sorts by date anyway,
     so pages can safely be fetched out of order and reassembled.
     """
-    base_url    = f"https://pw.jotform.com/API/form/{FORM_ID}/submissions"
-    cutoff_str  = CUTOFF_DATE.strftime("%Y-%m-%d")
-    filter_json = json.dumps({"created_at:gt": f"{cutoff_str}+00:00:00"})
-    norm_filter = normalize(FILTER_VALUE)
+    base_url     = f"https://pw.jotform.com/API/form/{FORM_ID}/submissions"
+    cutoff_str   = CUTOFF_DATE.strftime("%Y-%m-%d")
+    filter_json  = json.dumps({"created_at:gt": f"{cutoff_str}+00:00:00"})
+    norm_filters = [normalize(v) for v in FILTER_VALUES]
 
     all_submissions = []
     next_offset = 0
@@ -266,7 +274,8 @@ def fetch_submissions():
 
                     answer = sub.get("answers", {}).get(str(FILTER_QUESTION_ID), {}).get("answer", "")
                     answer_str = json.dumps(answer) if isinstance(answer, (list, dict)) else str(answer)
-                    if norm_filter not in normalize(answer_str):
+                    norm_answer = normalize(answer_str)
+                    if not any(f in norm_answer for f in norm_filters):
                         continue
 
                     all_submissions.append(sub)
@@ -439,7 +448,7 @@ if __name__ == "__main__":
     print("=" * 60)
     print("JotForm IRF Extractor (fast)")
     print(f"Form     : {FORM_ID}")
-    print(f"Filter   : Q{FILTER_QUESTION_ID} contains '{FILTER_VALUE}'")
+    print(f"Filter   : Q{FILTER_QUESTION_ID} contains any of {FILTER_VALUES}")
     print(f"Since    : {CUTOFF_DATE.strftime('%Y-%m-%d')}")
     print(f"Sheet    : {SHEET_NAME}")
     print(f"Page size: {PAGE_SIZE}  |  Parallel workers: {MAX_PARALLEL}")
@@ -453,3 +462,5 @@ if __name__ == "__main__":
 
     print("[2/2] Transforming & writing to Google Sheets...")
     write_to_sheets(submissions)
+
+    print(f"\nDone in {time.time() - t0:.1f}s")
