@@ -59,6 +59,7 @@ TARGET_COLUMNS = [
     "Address",
     "Approval Status",
     "Last Update Date",
+    "Reason of Requirement"
 ]
 
 # ══════════════════════════════════════════════════════════════════════════════
