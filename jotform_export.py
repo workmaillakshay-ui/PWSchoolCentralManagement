@@ -35,6 +35,7 @@ FILTER_VALUES = [
 
 SCOPES               = ["https://www.googleapis.com/auth/spreadsheets"]
 FILTER_QUESTION_ID   = int(os.environ.get("JOTFORM_FILTER_QUESTION_ID", "17"))
+REASON_QUESTION_ID   = os.environ.get("JOTFORM_REASON_QUESTION_ID", "27")  # "Reason of Requirement"
 CUTOFF_DATE          = os.environ.get("CUTOFF_DATE", "2025-04-01")
 
 # Normalize CUTOFF_DATE — accept either a "YYYY-MM-DD" string or a datetime object
@@ -61,6 +62,9 @@ TARGET_COLUMNS = [
     "Last Update Date",
     "Reason of Requirement"
 ]
+
+# Last column letter of the sheet range (13 columns → M)
+LAST_COL = "M"
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  HELPERS
@@ -155,6 +159,23 @@ def get_address(flat_row):
     """Return the first non-empty address field found."""
     for col in ("Personal Address", "Delivery Address", "Full Address",
                 "Delivery_Address", "Full form"):
+        val = str(flat_row.get(col) or "").strip()
+        if val:
+            return val
+    return ""
+
+
+def get_reason(flat_row):
+    """
+    Return the reason for the request.
+    Tries the QID-based value first (stored as '_reason' by flatten_submission),
+    then falls back to label-based lookups in case the QID/label changes.
+    """
+    val = str(flat_row.get("_reason") or "").strip()
+    if val:
+        return val
+    for col in ("Reason of Requirement", "Reason for Requirement",
+                "Reason", "Justification", "Purpose"):
         val = str(flat_row.get(col) or "").strip()
         if val:
             return val
@@ -315,6 +336,12 @@ def flatten_submission(sub):
             answer = json.dumps(answer)
         row[label] = str(answer) if answer is not None else ""
 
+    # Read "Reason of Requirement" directly by QID (immune to label edits).
+    reason_ans = answers.get(str(REASON_QUESTION_ID), {}).get("answer", "")
+    if isinstance(reason_ans, (dict, list)):
+        reason_ans = json.dumps(reason_ans)
+    row["_reason"] = str(reason_ans).strip() if reason_ans else ""
+
     return row
 
 
@@ -341,6 +368,7 @@ def transform_row(flat_row):
     pw_email        = safe("PW Email")
     pw_id           = safe("Employee ID")
     address         = get_address(flat_row)
+    reason          = get_reason(flat_row)
 
     raw_wf  = safe("Workflow Status")
     raw_st  = safe("Status")
@@ -348,18 +376,19 @@ def transform_row(flat_row):
 
     return [
         {
-            "Category":           category,
-            "Submission Date":    submission_date,
-            "Request ID":         request_id,
-            "Items":              items_str,
-            "Full Name":          full_name,
-            "Contact Number":     contact,
-            "Alt Contact Number": alt_contact,
-            "PW Mail ID":         pw_email,
-            "PWID / CAND_ID":     pw_id,
-            "Address":            address,
-            "Approval Status":    approval_status,
-            "Last Update Date":   last_update,
+            "Category":              category,
+            "Submission Date":       submission_date,
+            "Request ID":            request_id,
+            "Items":                 items_str,
+            "Full Name":             full_name,
+            "Contact Number":        contact,
+            "Alt Contact Number":    alt_contact,
+            "PW Mail ID":            pw_email,
+            "PWID / CAND_ID":        pw_id,
+            "Address":               address,
+            "Approval Status":       approval_status,
+            "Last Update Date":      last_update,
+            "Reason of Requirement": reason,
         }
         for category, items_str in cat_items
     ]
@@ -422,10 +451,10 @@ def write_to_sheets(submissions):
     meta = service.spreadsheets().get(spreadsheetId=SPREADSHEET_ID).execute()
     sheet_id = get_or_create_sheet(service, meta, SHEET_NAME)
 
-    # ── Clear existing data rows (A2:L), leaving the header row untouched ──
+    # ── Clear existing data rows (A2:M), leaving the header row untouched ──
     service.spreadsheets().values().clear(
         spreadsheetId=SPREADSHEET_ID,
-        range=f"'{SHEET_NAME}'!A2:L",
+        range=f"'{SHEET_NAME}'!A2:{LAST_COL}",
         body={},
     ).execute()
     print("  Cleared existing sheet contents.")
