@@ -36,7 +36,7 @@ FILTER_VALUES = [
 SCOPES               = ["https://www.googleapis.com/auth/spreadsheets"]
 FILTER_QUESTION_ID   = int(os.environ.get("JOTFORM_FILTER_QUESTION_ID", "17"))
 REASON_QUESTION_ID   = os.environ.get("JOTFORM_REASON_QUESTION_ID", "27")  # "Reason of Requirement"
-CUTOFF_DATE          = os.environ.get("CUTOFF_DATE", "2025-04-01")
+CUTOFF_DATE          = os.environ.get("CUTOFF_DATE", "2023-10-01")
 
 # Normalize CUTOFF_DATE — accept either a "YYYY-MM-DD" string or a datetime object
 if isinstance(CUTOFF_DATE, str):
